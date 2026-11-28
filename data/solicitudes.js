@@ -1,58 +1,75 @@
-const CLAVE = "kiwi_solicitudes";
+const API_URL = "http://localhost:9090";
 
-function obtenerDatos() {
-  if (typeof window === "undefined") {
-    return [];
+export async function obtenerSolicitudes(token) {
+  const respuesta = await fetch(
+    `${API_URL}/mascotas/solicitudes-adopcion`,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+
+  if (!respuesta.ok) {
+    throw new Error("No se pudieron obtener las solicitudes.");
   }
 
-  const datosGuardados = localStorage.getItem(CLAVE);
-
-  return datosGuardados ? JSON.parse(datosGuardados) : [];
+  return await respuesta.json();
 }
 
-export function obtenerSolicitudes() {
-  return obtenerDatos();
-}
-
-export function agregarSolicitud(solicitud) {
-  const solicitudes = obtenerDatos();
-
-  const nuevaSolicitud = {
-    ...solicitud,
-    id: Date.now(),
-    fecha: new Date().toISOString(),
-    estado: "Pendiente",
-  };
-
-  solicitudes.push(nuevaSolicitud);
-
-  localStorage.setItem(CLAVE, JSON.stringify(solicitudes));
-
-  return nuevaSolicitud;
-}
-
-export function actualizarEstadoSolicitud(id, nuevoEstado) {
-  const solicitudes = obtenerDatos();
-
-  const actualizadas = solicitudes.map((solicitud) =>
-    solicitud.id === id
-      ? { ...solicitud, estado: nuevoEstado }
-      : solicitud
+export async function agregarSolicitud(solicitud, token) {
+  const respuesta = await fetch(
+    `${API_URL}/mascotas/solicitudes-adopcion`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(solicitud),
+    }
   );
 
-  localStorage.setItem(CLAVE, JSON.stringify(actualizadas));
+  if (!respuesta.ok) {
+    const mensaje = await respuesta.text();
+    throw new Error(mensaje || "No se pudo registrar la solicitud.");
+  }
 
-  return actualizadas.find((solicitud) => solicitud.id === id) ?? null;
+  return await respuesta.json();
 }
 
-export function eliminarSolicitud(id) {
-  const solicitudes = obtenerDatos();
-
-  const actualizadas = solicitudes.filter(
-    (solicitud) => solicitud.id !== id
+export async function actualizarEstadoSolicitud(id, nuevoEstado, token) {
+  const respuesta = await fetch(
+    `${API_URL}/mascotas/solicitudes-adopcion/${id}/estado?estado=${encodeURIComponent(nuevoEstado)}`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
   );
 
-  localStorage.setItem(CLAVE, JSON.stringify(actualizadas));
+  if (!respuesta.ok) {
+    throw new Error("No se pudo actualizar el estado de la solicitud.");
+  }
 
-  return actualizadas.length < solicitudes.length;
+  return await respuesta.json();
+}
+
+export async function eliminarSolicitud(id, token) {
+  const respuesta = await fetch(
+    `${API_URL}/mascotas/solicitudes-adopcion/${id}`,
+    {
+      method: "DELETE",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+
+  if (!respuesta.ok) {
+    throw new Error("No se pudo eliminar la solicitud.");
+  }
+
+  return true;
 }

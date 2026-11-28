@@ -1,5 +1,5 @@
-
 const CLAVE = "kiwi_mascotas";
+const API_URL = "http://localhost:9090";
 
 const mascotasIniciales = [
   {
@@ -63,6 +63,16 @@ export function obtenerMascotas() {
   return obtenerDatos();
 }
 
+export async function obtenerMascotasBackend() {
+  const respuesta = await fetch(`${API_URL}/mascotas`);
+
+  if (!respuesta.ok) {
+    throw new Error("No se pudieron obtener las mascotas.");
+  }
+
+  return await respuesta.json();
+}
+
 export function agregarMascota(mascota) {
   const mascotas = obtenerDatos();
 
@@ -101,4 +111,18 @@ export function eliminarMascota(id) {
   guardarDatos(actualizadas);
 
   return actualizadas.length < mascotas.length;
+}
+
+export async function obtenerPerfilUsuario(rut) {
+  const rutSinDv = rut.replace(/\./g, "").split("-")[0];
+
+  const respuesta = await fetch(
+    `${API_URL}/usuarios/rut/${encodeURIComponent(rutSinDv)}`
+  );
+
+  if (!respuesta.ok) {
+    throw new Error("No se pudieron obtener los datos de tu perfil.");
+  }
+
+  return await respuesta.json();
 }

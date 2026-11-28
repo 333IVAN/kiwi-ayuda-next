@@ -1,12 +1,13 @@
 "use client";
+
 import { useState, useRef, useEffect } from "react";
-import { obtenerMascotas } from "../../data/mascotas.js";
+import {
+  obtenerMascotasBackend,
+  obtenerPerfilUsuario,
+} from "../../data/mascotas.js";
 import { agregarSolicitud } from "../../data/solicitudes.js";
 import { useAuth } from "../../context/AuthContext.jsx";
 import TarjetaMascota from "../../components/TarjetaMascotas.jsx";
-import DatosPersonales, {
-  validarRunChileno,
-} from "../../components/DatosPersonales.jsx";
 import Footer from "../../components/Footer.jsx";
 
 function Mascotas() {
@@ -18,37 +19,54 @@ function Mascotas() {
   const [especieSeleccionada, setEspecieSeleccionada] = useState("Todas");
   const [mascotaSeleccionada, setMascotaSeleccionada] = useState(null);
   const [motivoAdopcion, setMotivoAdopcion] = useState("");
+  const [fechaNacimiento, setFechaNacimiento] = useState("");
+  const [perfil, setPerfil] = useState(null);
   const [mensajeSolicitud, setMensajeSolicitud] = useState("");
-
-  const obtenerDatosPersonales = () => {
-    const rut = usuario?.rut ? String(usuario.rut) : "";
-    const run = rut
-      ? rut.includes("-")
-        ? rut
-        : `${rut}-${usuario?.dv || ""}`
-      : "";
-
-    return {
-      run,
-      fechaNacimiento: usuario?.fechaNacimiento || "",
-      nombre: usuario?.pnombre || "",
-      segundoNombre: usuario?.snombre || "",
-      apellidoPaterno: usuario?.appaterno || "",
-      apellidoMaterno: usuario?.apmaterno || "",
-      correoSolicitante: usuario?.correo || "",
-    };
-  };
-
-  const [datosPersonales, setDatosPersonales] = useState(
-    obtenerDatosPersonales
-  );
+  const [cargando, setCargando] = useState(true);
+  const [cargandoPerfil, setCargandoPerfil] = useState(true);
+  const [errorMascotas, setErrorMascotas] = useState("");
+  const [errorPerfil, setErrorPerfil] = useState("");
 
   useEffect(() => {
-    setMascotas(obtenerMascotas());
+    async function cargarMascotas() {
+      try {
+        setCargando(true);
+        setErrorMascotas("");
+
+        const datos = await obtenerMascotasBackend();
+        setMascotas(datos);
+      } catch (error) {
+        setErrorMascotas(error.message);
+      } finally {
+        setCargando(false);
+      }
+    }
+
+    cargarMascotas();
   }, []);
 
   useEffect(() => {
-    setDatosPersonales(obtenerDatosPersonales());
+    if (!usuario?.rut || !usuario?.token) {
+      setCargandoPerfil(false);
+      return;
+    }
+
+    async function cargarPerfil() {
+      try {
+        setCargandoPerfil(true);
+        setErrorPerfil("");
+
+        const datos = await obtenerPerfilUsuario(usuario.rut);
+
+        setPerfil(datos);
+      } catch (error) {
+        setErrorPerfil(error.message);
+      } finally {
+        setCargandoPerfil(false);
+      }
+    }
+
+    cargarPerfil();
   }, [usuario]);
 
   useEffect(() => {
@@ -69,53 +87,46 @@ function Mascotas() {
       especieSeleccionada === "Todas" ||
       mascota.especie === especieSeleccionada;
 
-    return coincideNombre && coincideEspecie && mascota.disponible;
+    return coincideNombre && coincideEspecie;
   });
-
-  function manejarCambioPersonal(e) {
-    const { name, value } = e.target;
-
-    setDatosPersonales((datos) => ({
-      ...datos,
-      [name]: value,
-    }));
-  }
 
   function manejarSeleccionMascota(mascotaElegida) {
     setMascotaSeleccionada(mascotaElegida);
     setMensajeSolicitud("");
     setMotivoAdopcion("");
-    setDatosPersonales(obtenerDatosPersonales());
+    setFechaNacimiento("");
   }
 
-  function enviarSolicitud(e) {
+  async function enviarSolicitud(e) {
     e.preventDefault();
 
-    if (!validarRunChileno(datosPersonales.run)) {
-      alert("Ingresa un RUN chileno válido.");
+    if (!perfil?.id) {
+      alert("No se pudieron obtener tus datos personales. Intenta nuevamente.");
+      return;
+    }
+
+    if (!fechaNacimiento || !motivoAdopcion.trim()) {
+      alert("Completa la fecha de nacimiento y el comentario.");
       return;
     }
 
     try {
-      agregarSolicitud({
-        mascotaId: mascotaSeleccionada.id,
-        nombreMascota: mascotaSeleccionada.nombre,
-        run: datosPersonales.run,
-        fechaNacimiento: datosPersonales.fechaNacimiento,
-        nombreSolicitante: datosPersonales.nombre,
-        segundoNombre: datosPersonales.segundoNombre,
-        apellidoPaterno: datosPersonales.apellidoPaterno,
-        apellidoMaterno: datosPersonales.apellidoMaterno,
-        correoSolicitante: datosPersonales.correoSolicitante,
-        motivo: motivoAdopcion,
-      });
+      await agregarSolicitud(
+        {
+          mascotaId: mascotaSeleccionada.id,
+          solicitanteId: perfil.id,
+          fechaNacimiento,
+          motivo: motivoAdopcion.trim(),
+        },
+        usuario.token
+      );
 
       setMensajeSolicitud(
-        `¡Solicitud enviada para ${mascotaSeleccionada.nombre}! Pronto nos pondremos en contacto contigo por ${datosPersonales.correoSolicitante}.`
+        `¡Solicitud enviada para ${mascotaSeleccionada.nombre}!`
       );
 
       setMascotaSeleccionada(null);
-      setDatosPersonales(obtenerDatosPersonales());
+      setFechaNacimiento("");
       setMotivoAdopcion("");
     } catch (error) {
       alert(error.message || "No se pudo enviar la solicitud.");
@@ -157,21 +168,33 @@ function Mascotas() {
         </div>
 
         <div className="row g-4">
-          {mascotasFiltradas.map((mascota) => (
-            <div className="col-12 col-md-6 col-lg-4" key={mascota.id}>
-              <TarjetaMascota
-                mascota={mascota}
-                onAdoptar={manejarSeleccionMascota}
-              />
-            </div>
-          ))}
+          {cargando && (
+            <p className="text-center">Cargando mascotas...</p>
+          )}
+
+          {errorMascotas && (
+            <p className="text-center text-danger">{errorMascotas}</p>
+          )}
+
+          {!cargando &&
+            !errorMascotas &&
+            mascotasFiltradas.map((mascota) => (
+              <div className="col-12 col-md-6 col-lg-4" key={mascota.id}>
+                <TarjetaMascota
+                  mascota={mascota}
+                  onAdoptar={manejarSeleccionMascota}
+                />
+              </div>
+            ))}
         </div>
 
-        {mascotasFiltradas.length === 0 && (
-          <p className="text-center mt-4">
-            No hay mascotas disponibles que coincidan con tu búsqueda.
-          </p>
-        )}
+        {!cargando &&
+          !errorMascotas &&
+          mascotasFiltradas.length === 0 && (
+            <p className="text-center mt-4">
+              No hay mascotas disponibles que coincidan con tu búsqueda.
+            </p>
+          )}
 
         {mascotaSeleccionada && (
           <div
@@ -186,45 +209,74 @@ function Mascotas() {
               <div className="alert alert-info mb-3" role="status">
                 <i className="bi bi-check-circle-fill me-2"></i>
                 Has seleccionado adoptar a{" "}
-                <strong>{mascotaSeleccionada.nombre}</strong>. Completa los
-                datos para enviar tu solicitud.
+                <strong>{mascotaSeleccionada.nombre}</strong>.
+                Completa los siguientes datos.
               </div>
 
               <h2 className="mb-3">
                 Solicitud de adopción: {mascotaSeleccionada.nombre}
               </h2>
 
-              <form onSubmit={enviarSolicitud}>
-                <DatosPersonales
-                  datos={datosPersonales}
-                  onChange={manejarCambioPersonal}
-                />
+              {cargandoPerfil && (
+                <p className="text-muted">Cargando tus datos personales...</p>
+              )}
 
-                <div className="mb-3">
-                  <label htmlFor="motivoAdopcion" className="form-label">
-                    Comentario de la solicitud de adopción
-                  </label>
-                  <textarea
-                    id="motivoAdopcion"
-                    className="form-control"
-                    rows="3"
-                    value={motivoAdopcion}
-                    onChange={(e) => setMotivoAdopcion(e.target.value)}
-                  />
-                </div>
+              {errorPerfil && (
+                <p className="text-danger">{errorPerfil}</p>
+              )}
 
-                <button type="submit" className="btn btn-primary me-2">
-                  Enviar solicitud
-                </button>
+              {!cargandoPerfil && !perfil && (
+                <p className="text-danger">
+                  No fue posible recuperar tu perfil. No puedes enviar la
+                  solicitud en este momento.
+                </p>
+              )}
 
-                <button
-                  type="button"
-                  className="btn btn-outline-secondary"
-                  onClick={() => setMascotaSeleccionada(null)}
-                >
-                  Cancelar
-                </button>
-              </form>
+              {!cargandoPerfil && perfil && (
+                <form onSubmit={enviarSolicitud}>
+                  <div className="mb-3">
+                    <label htmlFor="fechaNacimiento" className="form-label">
+                      Fecha de nacimiento *
+                    </label>
+                    <input
+                      id="fechaNacimiento"
+                      type="date"
+                      className="form-control"
+                      max={new Date().toLocaleDateString("en-CA")}
+                      value={fechaNacimiento}
+                      onChange={(e) => setFechaNacimiento(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <div className="mb-3">
+                    <label htmlFor="motivoAdopcion" className="form-label">
+                      Comentario de adopción *
+                    </label>
+                    <textarea
+                      id="motivoAdopcion"
+                      className="form-control"
+                      rows="3"
+                      maxLength={1000}
+                      value={motivoAdopcion}
+                      onChange={(e) => setMotivoAdopcion(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <button type="submit" className="btn btn-primary me-2">
+                    Enviar solicitud
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={() => setMascotaSeleccionada(null)}
+                  >
+                    Cancelar
+                  </button>
+                </form>
+              )}
             </div>
           </div>
         )}

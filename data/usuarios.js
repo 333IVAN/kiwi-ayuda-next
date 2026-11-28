@@ -1,4 +1,3 @@
-
 const CLAVE_USUARIOS = "kiwi_usuarios";
 
 const ADMIN_PRUEBA = {

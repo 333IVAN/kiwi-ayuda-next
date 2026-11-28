@@ -3,7 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import LoginModal from "./LoginModal.jsx";
-import { useAuth } from "../context/AuthContext.jsx";
+import { useAuth, ROL_ADMIN } from "../context/AuthContext.jsx";
 
 function Navbar() {
   const { usuario, cerrarSesion } = useAuth();
@@ -99,7 +99,7 @@ function Navbar() {
                 Solicitudes
               </Link>
 
-              {usuario?.roles?.includes(1) && (
+              {usuario?.roles?.includes(ROL_ADMIN) && (
                 <Link
                   className={obtenerClase("/admin")}
                   href="/admin"

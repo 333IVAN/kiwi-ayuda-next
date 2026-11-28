@@ -4,21 +4,80 @@ import { createContext, useContext, useEffect, useState } from "react";
 
 const AuthContext = createContext(null);
 
-export const ROL_ADMIN = 1;
-export const ROL_USUARIO = 3;
-export const ROL_INVITADO = 4;
+export const ROL_ADMIN = "ROLE_ADMIN";
+export const ROL_USUARIO = "ROLE_USER";
+export const ROL_VOLUNTARIOC = "ROLE_VOLUNTARIOC";
+export const ROL_INVITADO = "ROLE_INVITADO";
+
+function decodificarToken(token) {
+  try {
+    const partes = token.split(".");
+
+    if (partes.length !== 3) {
+      throw new Error("Token inválido");
+    }
+
+    const payloadBase64 = partes[1]
+      .replace(/-/g, "+")
+      .replace(/_/g, "/");
+
+    const payloadBytes = Uint8Array.from(
+      atob(payloadBase64),
+      caracter => caracter.charCodeAt(0)
+    );
+
+    return JSON.parse(new TextDecoder().decode(payloadBytes));
+  } catch (error) {
+    throw new Error("No fue posible interpretar el token.");
+  }
+}
+
+function prepararSesion(datosUsuario) {
+  if (!datosUsuario.token) {
+    return datosUsuario;
+  }
+
+  const claims = decodificarToken(datosUsuario.token);
+
+  if (claims.exp && claims.exp * 1000 <= Date.now()) {
+    throw new Error("La sesión ha expirado.");
+  }
+
+  return {
+    ...datosUsuario,
+    rut: claims.sub,
+    roles: Array.isArray(claims.roles) ? claims.roles : [],
+  };
+}
 
 export function AuthProvider({ children }) {
   const [usuario, setUsuario] = useState(null);
+  const [cargandoSesion, setCargandoSesion] = useState(true);
 
   useEffect(() => {
-    const guardado = localStorage.getItem("kiwi_sesion");
-    setUsuario(guardado ? JSON.parse(guardado) : null);
+    try {
+      const guardado = localStorage.getItem("kiwi_sesion");
+
+      if (guardado) {
+        const datosUsuario = JSON.parse(guardado);
+        const sesion = prepararSesion(datosUsuario);
+
+        setUsuario(sesion);
+        localStorage.setItem("kiwi_sesion", JSON.stringify(sesion));
+      }
+    } catch (error) {
+      localStorage.removeItem("kiwi_sesion");
+      setUsuario(null);
+    } finally {
+      setCargandoSesion(false);
+    }
   }, []);
 
   const iniciarSesion = (datosUsuario) => {
-    localStorage.setItem("kiwi_sesion", JSON.stringify(datosUsuario));
-    setUsuario(datosUsuario);
+    const sesion = prepararSesion(datosUsuario);
+
+    localStorage.setItem("kiwi_sesion", JSON.stringify(sesion));
+    setUsuario(sesion);
   };
 
   const cerrarSesion = () => {
@@ -26,14 +85,15 @@ export function AuthProvider({ children }) {
     setUsuario(null);
   };
 
-  const tieneRol = (rolId) => {
-    return usuario?.roles?.includes(rolId) ?? false;
+  const tieneRol = (rol) => {
+    return usuario?.roles?.includes(rol) ?? false;
   };
 
   return (
     <AuthContext.Provider
       value={{
         usuario,
+        cargandoSesion,
         iniciarSesion,
         cerrarSesion,
         tieneRol,
