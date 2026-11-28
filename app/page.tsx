@@ -1,69 +1,248 @@
-import Image from "next/image";
+"use client";
+import { useEffect, useState } from "react";
+import { obtenerMascotas } from "../data/mascotas.js";
+import TarjetaMascotas from "../components/TarjetaMascotas.jsx";
+import Contacto from "../components/Contacto.jsx";
+import Footer from "../components/Footer.jsx";
 
-export default function Home() {
+const laminas = [
+  {
+    titulo: "Un hogar cambia una vida",
+    texto:
+      "Cada mascota merece una familia que la cuide, la respete y la llene de cariño.",
+    imagen: "/img/pugger.jpg",
+    alt: "Mascota esperando una familia",
+    boton: "Conocer mascotas",
+    href: "/mascotas",
+  },
+  {
+    titulo: "Pequeñas ayudas, grandes cambios",
+    texto:
+      "Tus donaciones nos ayudan a entregar alimento, cuidados y nuevas oportunidades.",
+    imagen: "/img/eat.jpg",
+    alt: "Ayuda y cuidado de animales rescatados",
+    boton: "Hacer una donación",
+    href: "/donaciones",
+  },
+  {
+    titulo: "Sé parte de Kiwi Ayuda",
+    texto:
+      "Comparte tu tiempo, participa y ayúdanos a construir un futuro mejor para los animales.",
+    imagen: "/img/smile.jpg",
+    alt: "Personas ayudando a los animales",
+    boton: "Saber más",
+    href: "#contacto",
+  },
+];
+
+const acciones = [
+  {
+    titulo: "Donaciones",
+    texto:
+      "Tus aportes pueden ayudarnos a cubrir alimentos, tratamientos y cuidados para nuestros animales.",
+    imagen: "/img/donac.jpg",
+    alt: "Donaciones para animales",
+    boton: "Donar",
+    href: "/donaciones",
+  },
+  {
+    titulo: "Adopción",
+    texto: "Conoce a las mascotas que buscan una familia.",
+    imagen: "/img/adoptar.jpg",
+    alt: "Mascota en busca de un hogar",
+    boton: "Ver mascotas",
+    href: "/mascotas",
+  },
+  {
+    titulo: "Voluntariado",
+    texto:
+      "Comparte tus habilidades y tu tiempo para ayudar a los animales que más lo necesitan.",
+    imagen: "/img/volun.jpg",
+    alt: "Voluntariado animal",
+    boton: "Saber más",
+    href: "#contacto",
+  },
+];
+
+type Mascota = {
+  id: number;
+  nombre: string;
+  especie: string;
+  edad: string;
+  sexo: string;
+  descripcion: string;
+  imagen: string;
+  disponible: boolean;
+};
+
+function obtenerMascotasAleatorias(): Mascota[] {
+  return (obtenerMascotas() as Mascota[])
+    .filter((mascota: Mascota) => mascota.disponible)
+    .sort(() => Math.random() - 0.5)
+    .slice(0, 4);
+}
+export default function Inicio() {
+  const [laminaActual, setLaminaActual] = useState(0);
+  const [mascotasDestacadas, setMascotasDestacadas] = useState<Mascota[]>([]);
+
+  useEffect(() => {
+    setMascotasDestacadas(obtenerMascotasAleatorias());
+  }, []);
+
+  function cambiarLamina(direccion: number) {
+    setLaminaActual(
+      (actual) => (actual + direccion + laminas.length) % laminas.length
+    );
+  }
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+    <>
+      <section
+        className="inicio-carrusel"
+        aria-label="Presentación de Kiwi Ayuda"
+      >
+        {laminas.map((item, indice) => (
+          <div
+            key={item.titulo}
+            className={`inicio-lamina ${
+              indice === laminaActual ? "activa" : ""
+            }`}
+            aria-hidden={indice !== laminaActual}
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
+            <img src={item.imagen} alt={item.alt} />
+
+            <div className="inicio-carrusel-capa">
+              <div className="container">
+                <span className="inicio-etiqueta">
+                  Fundación Kiwi Ayuda
+                </span>
+                <h1>{item.titulo}</h1>
+                <p>{item.texto}</p>
+
+                <a
+                  href={item.href}
+                  className="btn btn-primary btn-lg mt-3"
+                  tabIndex={indice === laminaActual ? 0 : -1}
+                >
+                  {item.boton}
+                </a>
+              </div>
+            </div>
+          </div>
+        ))}
+
+        <button
+          type="button"
+          className="inicio-control anterior"
+          onClick={() => cambiarLamina(-1)}
+          aria-label="Lámina anterior"
+        >
+          ‹
+        </button>
+
+        <button
+          type="button"
+          className="inicio-control siguiente"
+          onClick={() => cambiarLamina(1)}
+          aria-label="Lámina siguiente"
+        >
+          ›
+        </button>
+
+        <div className="inicio-indicadores">
+          {laminas.map((item, indice) => (
+            <button
+              key={item.titulo}
+              type="button"
+              className={indice === laminaActual ? "activo" : ""}
+              onClick={() => setLaminaActual(indice)}
+              aria-label={`Mostrar lámina ${indice + 1}`}
+              aria-current={indice === laminaActual ? "true" : undefined}
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+          ))}
         </div>
+      </section>
+
+      <main>
+        <section className="container inicio-seccion">
+          <div className="inicio-encabezado">
+            <h2 className="titulo-seccion">¿Cómo puedes ayudar?</h2>
+            <p>
+              Hay muchas maneras de cambiar la vida de un animal.
+              Encuentra la forma de colaborar que más te identifique.
+            </p>
+          </div>
+
+          <div className="row g-4">
+            {acciones.map((accion) => (
+              <div className="col-12 col-md-6 col-lg-4" key={accion.titulo}>
+                <article className="card inicio-accion h-100">
+                  <img
+                    src={accion.imagen}
+                    className="card-img-top"
+                    alt={accion.alt}
+                  />
+
+                  <div className="card-body d-flex flex-column">
+                    <h3 className="card-title">{accion.titulo}</h3>
+                    <p className="card-text">{accion.texto}</p>
+
+                    <div className="mt-auto pt-3">
+                      <a href={accion.href} className="btn btn-primary">
+                        {accion.boton}
+                      </a>
+                    </div>
+                  </div>
+                </article>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="inicio-mascotas" id="mascotas-destacadas">
+          <div className="container inicio-seccion">
+            <div className="inicio-encabezado">
+              <h2 className="titulo-seccion">Buscan un hogar</h2>
+              <p>
+                Estas son algunas de las mascotas que actualmente están
+                disponibles para adopción.
+              </p>
+            </div>
+
+            {mascotasDestacadas.length > 0 ? (
+              <div className="row g-4">
+                {mascotasDestacadas.map((mascota) => (
+                  <div
+                    className="col-12 col-sm-6 col-lg-3"
+                    key={mascota.id}
+                  >
+                    <TarjetaMascotas
+                      mascota={mascota}
+                      onAdoptar={() => {
+                        window.location.href = "/mascotas";
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-center">
+                Actualmente no hay mascotas disponibles para adopción.
+              </p>
+            )}
+
+            <div className="text-center mt-4">
+              <a href="/mascotas" className="btn btn-primary btn-lg">
+                Ver todas las mascotas
+              </a>
+            </div>
+          </div>
+        </section>
+
+        <Contacto />
       </main>
-    </div>
+
+      <Footer />
+    </>
   );
 }
