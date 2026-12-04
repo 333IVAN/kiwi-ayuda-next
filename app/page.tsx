@@ -1,6 +1,7 @@
 "use client";
+
 import { useEffect, useState } from "react";
-import { obtenerMascotas } from "../data/mascotas.js";
+import { obtenerMascotasBackend } from "../data/mascotas.js";
 import TarjetaMascotas from "../components/TarjetaMascotas.jsx";
 import Contacto from "../components/Contacto.jsx";
 import Footer from "../components/Footer.jsx";
@@ -68,25 +69,42 @@ type Mascota = {
   id: number;
   nombre: string;
   especie: string;
-  edad: string;
-  sexo: string;
-  descripcion: string;
-  imagen: string;
-  disponible: boolean;
+  raza?: string;
+  peso: number;
+  edad: number;
+  coordinadorId: number;
+  coordinador?: unknown;
 };
 
-function obtenerMascotasAleatorias(): Mascota[] {
-  return (obtenerMascotas() as Mascota[])
-    .filter((mascota: Mascota) => mascota.disponible)
+function obtenerMascotasAleatorias(mascotas: Mascota[]): Mascota[] {
+  return [...mascotas]
     .sort(() => Math.random() - 0.5)
     .slice(0, 4);
 }
+
 export default function Inicio() {
   const [laminaActual, setLaminaActual] = useState(0);
   const [mascotasDestacadas, setMascotasDestacadas] = useState<Mascota[]>([]);
+  const [cargandoMascotas, setCargandoMascotas] = useState(true);
+  const [errorMascotas, setErrorMascotas] = useState("");
 
   useEffect(() => {
-    setMascotasDestacadas(obtenerMascotasAleatorias());
+    async function cargarMascotas() {
+      try {
+        const mascotas = await obtenerMascotasBackend();
+
+        setMascotasDestacadas(
+          obtenerMascotasAleatorias(mascotas)
+        );
+      } catch (error) {
+        console.error("Error al cargar mascotas:", error);
+        setErrorMascotas("No fue posible cargar las mascotas.");
+      } finally {
+        setCargandoMascotas(false);
+      }
+    }
+
+    cargarMascotas();
   }, []);
 
   function cambiarLamina(direccion: number) {
@@ -202,14 +220,17 @@ export default function Inicio() {
         <section className="inicio-mascotas" id="mascotas-destacadas">
           <div className="container inicio-seccion">
             <div className="inicio-encabezado">
-              <h2 className="titulo-seccion">Buscan un hogar</h2>
+              <h2 className="titulo-seccion">Nuestras mascotas</h2>
               <p>
-                Estas son algunas de las mascotas que actualmente están
-                disponibles para adopción.
+                Conoce algunas de las mascotas registradas en Kiwi Ayuda.
               </p>
             </div>
 
-            {mascotasDestacadas.length > 0 ? (
+            {cargandoMascotas ? (
+              <p className="text-center">Cargando mascotas...</p>
+            ) : errorMascotas ? (
+              <p className="text-center text-danger">{errorMascotas}</p>
+            ) : mascotasDestacadas.length > 0 ? (
               <div className="row g-4">
                 {mascotasDestacadas.map((mascota) => (
                   <div
@@ -227,7 +248,7 @@ export default function Inicio() {
               </div>
             ) : (
               <p className="text-center">
-                Actualmente no hay mascotas disponibles para adopción.
+                Actualmente no hay mascotas registradas.
               </p>
             )}
 

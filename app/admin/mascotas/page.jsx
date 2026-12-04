@@ -1,13 +1,33 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  obtenerMascotas,
-  actualizarMascota,
+  obtenerMascotasBackend,
   agregarMascota,
+  actualizarMascota,
+  eliminarMascota,
 } from "../../../data/mascotas.js";
+
+function obtenerTokenSesion() {
+  try {
+    const sesion = JSON.parse(localStorage.getItem("kiwi_sesion"));
+    return sesion?.token || "";
+  } catch {
+    return "";
+  }
+}
+
+function prepararFormulario(mascota = null) {
+  return {
+    nombre: mascota?.nombre || "",
+    especie: mascota?.especie || "Perro",
+    raza: mascota?.raza || "",
+    peso: mascota?.peso ?? "",
+    edad: mascota?.edad ?? "",
+    coordinadorId: mascota?.coordinadorId ?? "",
+  };
+}
 
 export default function AdminMascotas() {
   const [mascotas, setMascotas] = useState([]);
@@ -15,22 +35,45 @@ export default function AdminMascotas() {
   const [pestana, setPestana] = useState("listado");
   const [pestanaDetalle, setPestanaDetalle] = useState("informacion");
   const [mensaje, setMensaje] = useState("");
+  const [tipoMensaje, setTipoMensaje] = useState("info");
   const [busqueda, setBusqueda] = useState("");
   const [filtroEspecie, setFiltroEspecie] = useState("Todas");
   const [formulario, setFormulario] = useState(null);
   const [creandoMascota, setCreandoMascota] = useState(false);
+  const [cargando, setCargando] = useState(true);
+  const [guardando, setGuardando] = useState(false);
+  const [token, setToken] = useState("");
+
+  const mostrarMensaje = (texto, tipo = "info") => {
+    setMensaje(texto);
+    setTipoMensaje(tipo);
+  };
+
+  const cargarMascotas = async (tokenActual = token) => {
+    try {
+      const datos = await obtenerMascotasBackend(tokenActual);
+      setMascotas(datos);
+      return datos;
+    } catch (error) {
+      mostrarMensaje(error.message || "No se pudieron cargar las mascotas.", "danger");
+      return null;
+    } finally {
+      setCargando(false);
+    }
+  };
 
   useEffect(() => {
+    const tokenSesion = obtenerTokenSesion();
+    setToken(tokenSesion);
+    cargarMascotas(tokenSesion);
+
     const volverAlListado = () => {
       setMascotaSeleccionada(null);
       setFormulario(null);
       setCreandoMascota(false);
       setPestanaDetalle("informacion");
-      setMensaje("");
-      setMascotas(obtenerMascotas());
+      cargarMascotas(tokenSesion);
     };
-
-    setMascotas(obtenerMascotas());
 
     window.addEventListener("admin-mascotas-listado", volverAlListado);
 
@@ -41,15 +84,7 @@ export default function AdminMascotas() {
 
   const abrirDetalle = (mascota) => {
     setMascotaSeleccionada(mascota);
-    setFormulario({
-      nombre: mascota.nombre || "",
-      especie: mascota.especie || "Perro",
-      edad: mascota.edad ?? "",
-      sexo: mascota.sexo || "",
-      descripcion: mascota.descripcion || "",
-      imagen: mascota.imagen || "",
-      disponible: Boolean(mascota.disponible),
-    });
+    setFormulario(prepararFormulario(mascota));
     setCreandoMascota(false);
     setPestanaDetalle("informacion");
     setMensaje("");
@@ -57,15 +92,7 @@ export default function AdminMascotas() {
 
   const abrirFormularioNuevaMascota = () => {
     setMascotaSeleccionada(null);
-    setFormulario({
-      nombre: "",
-      especie: "Perro",
-      edad: "",
-      sexo: "",
-      descripcion: "",
-      imagen: "",
-      disponible: true,
-    });
+    setFormulario(prepararFormulario());
     setCreandoMascota(true);
     setPestanaDetalle("editar");
     setMensaje("");
@@ -77,113 +104,156 @@ export default function AdminMascotas() {
     setCreandoMascota(false);
     setPestanaDetalle("informacion");
     setMensaje("");
-    setMascotas(obtenerMascotas());
-  };
-
-  const cambiarImagen = (e) => {
-    const archivo = e.target.files[0];
-
-    if (!archivo) return;
-
-    if (!archivo.type.startsWith("image/")) {
-      setMensaje("Selecciona un archivo de imagen válido.");
-      e.target.value = "";
-      return;
-    }
-
-    const lector = new FileReader();
-
-    lector.onload = () => {
-      setFormulario((actual) => ({
-        ...actual,
-        imagen: lector.result,
-      }));
-      setMensaje("");
-    };
-
-    lector.onerror = () => {
-      setMensaje("No se pudo leer la imagen seleccionada.");
-    };
-
-    lector.readAsDataURL(archivo);
+    cargarMascotas();
   };
 
   const cambiarCampo = (e) => {
-    const { name, value, type, checked } = e.target;
+    const { name, value } = e.target;
 
     setFormulario((actual) => ({
       ...actual,
-      [name]: type === "checkbox" ? checked : value,
+      [name]: value,
     }));
   };
 
-  const guardarCambios = (e) => {
-    e.preventDefault();
+  const prepararDatos = () => ({
+    nombre: formulario.nombre.trim(),
+    especie: formulario.especie,
+    raza: formulario.raza.trim(),
+    peso: Number(formulario.peso),
+    edad: Number(formulario.edad),
+    coordinadorId: Number(formulario.coordinadorId),
+  });
 
-    const cambios = {
-      ...formulario,
-      nombre: formulario.nombre.trim(),
-      edad: formulario.edad === "" ? "" : Number(formulario.edad),
-      disponible: Boolean(formulario.disponible),
-    };
-
-    if (!cambios.nombre) {
-      setMensaje("El nombre de la mascota es obligatorio.");
-      return;
+  const validarFormulario = (datos) => {
+    if (!datos.nombre) {
+      mostrarMensaje("El nombre de la mascota es obligatorio.", "danger");
+      return false;
     }
 
-    const actualizada = actualizarMascota(
-      mascotaSeleccionada.id,
-      cambios
-    );
-
-    if (!actualizada) {
-      setMensaje("No se pudieron guardar los cambios.");
-      return;
+    if (!datos.especie) {
+      mostrarMensaje("Debes seleccionar una especie.", "danger");
+      return false;
     }
 
-    setMascotas(obtenerMascotas());
-    setMascotaSeleccionada(actualizada);
-    setFormulario({
-      nombre: actualizada.nombre || "",
-      especie: actualizada.especie || "Perro",
-      edad: actualizada.edad ?? "",
-      sexo: actualizada.sexo || "",
-      descripcion: actualizada.descripcion || "",
-      imagen: actualizada.imagen || "",
-      disponible: Boolean(actualizada.disponible),
-    });
-    setPestanaDetalle("informacion");
-    setMensaje("Los datos de la mascota se actualizaron correctamente.");
+    if (!Number.isFinite(datos.peso) || datos.peso <= 0) {
+      mostrarMensaje("Ingresa un peso válido mayor que cero.", "danger");
+      return false;
+    }
+
+    if (!Number.isInteger(datos.edad) || datos.edad < 0) {
+      mostrarMensaje("Ingresa una edad válida.", "danger");
+      return false;
+    }
+
+    if (!Number.isInteger(datos.coordinadorId) || datos.coordinadorId <= 0) {
+      mostrarMensaje("Ingresa un ID de coordinador válido.", "danger");
+      return false;
+    }
+
+    return true;
   };
 
-  const guardarNuevaMascota = (e) => {
+  const guardarCambios = async (e) => {
     e.preventDefault();
 
-    const nuevaMascota = {
-      ...formulario,
-      nombre: formulario.nombre.trim(),
-      edad: formulario.edad === "" ? "" : Number(formulario.edad),
-      disponible: Boolean(formulario.disponible),
-    };
+    const cambios = prepararDatos();
 
-    if (!nuevaMascota.nombre) {
-      setMensaje("El nombre de la mascota es obligatorio.");
+    if (!validarFormulario(cambios)) return;
+
+    if (!token) {
+      mostrarMensaje("No se encontró el token de sesión. Inicia sesión nuevamente.", "danger");
       return;
     }
 
-    try {
-      agregarMascota(nuevaMascota);
+    setGuardando(true);
 
-      setMascotas(obtenerMascotas());
+    try {
+      const actualizada = await actualizarMascota(
+        mascotaSeleccionada.id,
+        cambios,
+        token
+      );
+
+      setMascotas((actuales) =>
+        actuales.map((mascota) =>
+          mascota.id === actualizada.id ? actualizada : mascota
+        )
+      );
+
+      setMascotaSeleccionada(actualizada);
+      setFormulario(prepararFormulario(actualizada));
+      setPestanaDetalle("informacion");
+      mostrarMensaje("Los datos de la mascota se actualizaron correctamente.", "success");
+    } catch (error) {
+      mostrarMensaje(error.message || "No se pudieron guardar los cambios.", "danger");
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const guardarNuevaMascota = async (e) => {
+    e.preventDefault();
+
+    const nuevaMascota = prepararDatos();
+
+    if (!validarFormulario(nuevaMascota)) return;
+
+    if (!token) {
+      mostrarMensaje("No se encontró el token de sesión. Inicia sesión nuevamente.", "danger");
+      return;
+    }
+
+    setGuardando(true);
+
+    try {
+      const creada = await agregarMascota(nuevaMascota, token);
+
+      setMascotas((actuales) => [...actuales, creada]);
       setMascotaSeleccionada(null);
       setFormulario(null);
       setCreandoMascota(false);
       setPestanaDetalle("informacion");
       setPestana("listado");
-      setMensaje("La mascota se registró correctamente.");
+      mostrarMensaje("La mascota se registró correctamente.", "success");
     } catch (error) {
-      setMensaje("Ocurrió un error al registrar la mascota.");
+      mostrarMensaje(error.message || "No se pudo registrar la mascota.", "danger");
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const confirmarEliminacion = async () => {
+    if (!mascotaSeleccionada) return;
+
+    const confirmado = window.confirm(
+      `¿Estás seguro de eliminar a ${mascotaSeleccionada.nombre}?`
+    );
+
+    if (!confirmado) return;
+
+    if (!token) {
+      mostrarMensaje("No se encontró el token de sesión. Inicia sesión nuevamente.", "danger");
+      return;
+    }
+
+    setGuardando(true);
+
+    try {
+      await eliminarMascota(mascotaSeleccionada.id, token);
+
+      setMascotas((actuales) =>
+        actuales.filter((mascota) => mascota.id !== mascotaSeleccionada.id)
+      );
+
+      setMascotaSeleccionada(null);
+      setFormulario(null);
+      setPestanaDetalle("informacion");
+      mostrarMensaje("La mascota se eliminó correctamente.", "success");
+    } catch (error) {
+      mostrarMensaje(error.message || "No se pudo eliminar la mascota.", "danger");
+    } finally {
+      setGuardando(false);
     }
   };
 
@@ -194,6 +264,7 @@ export default function AdminMascotas() {
       setMascotaSeleccionada(null);
       setMensaje("");
     } else {
+      setFormulario(prepararFormulario(mascotaSeleccionada));
       setPestanaDetalle("informacion");
       setMensaje("");
     }
@@ -201,14 +272,14 @@ export default function AdminMascotas() {
 
   const especies = [
     "Todas",
-    ...new Set(mascotas.map((m) => m.especie).filter(Boolean)),
+    ...new Set(mascotas.map((mascota) => mascota.especie).filter(Boolean)),
   ];
 
   const mascotasFiltradas = mascotas.filter((mascota) => {
     const coincideBusqueda = [
       mascota.nombre,
       mascota.especie,
-      mascota.sexo,
+      mascota.raza,
     ].some((dato) =>
       String(dato || "").toLowerCase().includes(busqueda.toLowerCase())
     );
@@ -216,18 +287,21 @@ export default function AdminMascotas() {
     const coincideEspecie =
       filtroEspecie === "Todas" || mascota.especie === filtroEspecie;
 
-    const coincideDisponibilidad =
-      pestana === "disponibles"
-        ? mascota.disponible
-        : pestana === "no-disponibles"
-          ? !mascota.disponible
-          : true;
-
-    return coincideBusqueda && coincideEspecie && coincideDisponibilidad;
+    return coincideBusqueda && coincideEspecie;
   });
 
-  const totalDisponibles = mascotas.filter((m) => m.disponible).length;
-  const totalNoDisponibles = mascotas.length - totalDisponibles;
+  const totalMascotas = mascotas.length;
+
+  if (cargando) {
+    return (
+      <div className="container-fluid py-5 text-center">
+        <div className="spinner-border text-primary" role="status">
+          <span className="visually-hidden">Cargando...</span>
+        </div>
+        <p className="text-secondary mt-3">Cargando mascotas desde el servidor...</p>
+      </div>
+    );
+  }
 
   if ((mascotaSeleccionada || creandoMascota) && formulario) {
     return (
@@ -244,14 +318,12 @@ export default function AdminMascotas() {
           </button>
 
           <h2 className="mb-0">
-            {creandoMascota
-              ? "Registrar nueva mascota"
-              : mascotaSeleccionada.nombre}
+            {creandoMascota ? "Registrar nueva mascota" : mascotaSeleccionada.nombre}
           </h2>
         </div>
 
         {mensaje && (
-          <div className="alert alert-info" role="status">
+          <div className={`alert alert-${tipoMensaje}`} role="status">
             {mensaje}
           </div>
         )}
@@ -281,15 +353,7 @@ export default function AdminMascotas() {
                   : "btn-outline-secondary border-0"
               }`}
               onClick={() => {
-                setFormulario({
-                  nombre: mascotaSeleccionada.nombre || "",
-                  especie: mascotaSeleccionada.especie || "Perro",
-                  edad: mascotaSeleccionada.edad ?? "",
-                  sexo: mascotaSeleccionada.sexo || "",
-                  descripcion: mascotaSeleccionada.descripcion || "",
-                  imagen: mascotaSeleccionada.imagen || "",
-                  disponible: Boolean(mascotaSeleccionada.disponible),
-                });
+                setFormulario(prepararFormulario(mascotaSeleccionada));
                 setPestanaDetalle("editar");
                 setMensaje("");
               }}
@@ -303,90 +367,58 @@ export default function AdminMascotas() {
         {!creandoMascota && pestanaDetalle === "informacion" && (
           <div className="card border-0 shadow-sm">
             <div className="card-body p-4">
-              <div className="row g-4">
-                <div className="col-12 col-md-5">
-                  {mascotaSeleccionada.imagen ? (
-                    <img
-                      src={mascotaSeleccionada.imagen}
-                      alt={mascotaSeleccionada.nombre}
-                      className="admin-mascota-detalle-imagen"
-                    />
-                  ) : (
-                    <div className="admin-mascota-detalle-imagen d-flex align-items-center justify-content-center">
-                      <i className="bi bi-image fs-1 text-secondary"></i>
-                    </div>
-                  )}
-                </div>
+              <h3 className="mb-3">{mascotaSeleccionada.nombre}</h3>
 
-                <div className="col-12 col-md-7">
-                  <h3 className="mb-3">{mascotaSeleccionada.nombre}</h3>
+              <p>
+                <strong>ID:</strong> {mascotaSeleccionada.id}
+              </p>
 
-                  <p>
-                    <strong>Especie:</strong>{" "}
-                    {mascotaSeleccionada.especie || "No especificada"}
-                  </p>
+              <p>
+                <strong>Especie:</strong> {mascotaSeleccionada.especie}
+              </p>
 
-                  <p>
-                    <strong>Edad:</strong>{" "}
-                    {mascotaSeleccionada.edad !== "" &&
-                    mascotaSeleccionada.edad != null
-                      ? `${mascotaSeleccionada.edad} ${
-                          Number(mascotaSeleccionada.edad) === 1
-                            ? "año"
-                            : "años"
-                        }`
-                      : "No especificada"}
-                  </p>
+              <p>
+                <strong>Raza:</strong> {mascotaSeleccionada.raza || "No especificada"}
+              </p>
 
-                  <p>
-                    <strong>Sexo:</strong>{" "}
-                    {mascotaSeleccionada.sexo || "No especificado"}
-                  </p>
+              <p>
+                <strong>Peso:</strong> {mascotaSeleccionada.peso} kg
+              </p>
 
-                  <p>
-                    <strong>Disponibilidad:</strong>{" "}
-                    <span
-                      className={`badge ${
-                        mascotaSeleccionada.disponible
-                          ? "bg-success"
-                          : "bg-secondary"
-                      }`}
-                    >
-                      {mascotaSeleccionada.disponible
-                        ? "Disponible"
-                        : "No disponible"}
-                    </span>
-                  </p>
+              <p>
+                <strong>Edad:</strong>{" "}
+                {mascotaSeleccionada.edad}{" "}
+                {Number(mascotaSeleccionada.edad) === 1 ? "año" : "años"}
+              </p>
 
-                  <div className="mt-4">
-                    <strong>Descripción</strong>
-                    <p className="mt-2 mb-0">
-                      {mascotaSeleccionada.descripcion ||
-                        "Sin descripción registrada."}
-                    </p>
-                  </div>
+              <p>
+                <strong>ID del coordinador:</strong>{" "}
+                {mascotaSeleccionada.coordinadorId}
+              </p>
 
-                  <button
-                    type="button"
-                    className="btn btn-primary mt-4"
-                    onClick={() => {
-                      setFormulario({
-                        nombre: mascotaSeleccionada.nombre || "",
-                        especie: mascotaSeleccionada.especie || "Perro",
-                        edad: mascotaSeleccionada.edad ?? "",
-                        sexo: mascotaSeleccionada.sexo || "",
-                        descripcion: mascotaSeleccionada.descripcion || "",
-                        imagen: mascotaSeleccionada.imagen || "",
-                        disponible: Boolean(mascotaSeleccionada.disponible),
-                      });
-                      setPestanaDetalle("editar");
-                      setMensaje("");
-                    }}
-                  >
-                    <i className="bi bi-pencil me-2"></i>
-                    Editar mascota
-                  </button>
-                </div>
+              <div className="d-flex flex-wrap gap-2 mt-4">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setFormulario(prepararFormulario(mascotaSeleccionada));
+                    setPestanaDetalle("editar");
+                    setMensaje("");
+                  }}
+                >
+                  <i className="bi bi-pencil me-2"></i>
+                  Editar mascota
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-outline-danger"
+                  onClick={confirmarEliminacion}
+                  disabled={guardando}
+                >
+                  <i className="bi bi-trash me-2"></i>
+                  Eliminar mascota
+                </button>
               </div>
             </div>
           </div>
@@ -401,11 +433,7 @@ export default function AdminMascotas() {
                   : "Editar información de la mascota"}
               </h4>
 
-              <form
-                onSubmit={
-                  creandoMascota ? guardarNuevaMascota : guardarCambios
-                }
-              >
+              <form onSubmit={creandoMascota ? guardarNuevaMascota : guardarCambios}>
                 <div className="row g-3">
                   <div className="col-12 col-md-6">
                     <label className="form-label" htmlFor="nombre">
@@ -432,141 +460,102 @@ export default function AdminMascotas() {
                       className="form-select"
                       value={formulario.especie}
                       onChange={cambiarCampo}
+                      required
                     >
                       <option value="Perro">Perro</option>
                       <option value="Gato">Gato</option>
-                      {!["Perro", "Gato"].includes(formulario.especie) &&
-                        formulario.especie && (
-                          <option value={formulario.especie}>
-                            {formulario.especie}
-                          </option>
-                        )}
                     </select>
                   </div>
 
                   <div className="col-12 col-md-6">
+                    <label className="form-label" htmlFor="raza">
+                      Raza
+                    </label>
+                    <input
+                      id="raza"
+                      name="raza"
+                      type="text"
+                      className="form-control"
+                      value={formulario.raza}
+                      onChange={cambiarCampo}
+                    />
+                  </div>
+
+                  <div className="col-12 col-md-6">
+                    <label className="form-label" htmlFor="peso">
+                      Peso (kg)
+                    </label>
+                    <input
+                      id="peso"
+                      name="peso"
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      className="form-control"
+                      value={formulario.peso}
+                      onChange={cambiarCampo}
+                      required
+                    />
+                  </div>
+
+                  <div className="col-12 col-md-6">
                     <label className="form-label" htmlFor="edad">
-                      Edad
+                      Edad (años)
                     </label>
                     <input
                       id="edad"
                       name="edad"
                       type="number"
                       min="0"
+                      step="1"
                       className="form-control"
                       value={formulario.edad}
                       onChange={cambiarCampo}
+                      required
                     />
                   </div>
 
                   <div className="col-12 col-md-6">
-                    <label className="form-label" htmlFor="sexo">
-                      Sexo
+                    <label className="form-label" htmlFor="coordinadorId">
+                      ID del coordinador
                     </label>
-                    <select
-                      id="sexo"
-                      name="sexo"
-                      className="form-select"
-                      value={formulario.sexo}
-                      onChange={cambiarCampo}
-                    >
-                      <option value="">Sin especificar</option>
-                      <option value="Macho">Macho</option>
-                      <option value="Hembra">Hembra</option>
-                    </select>
-                  </div>
-
-                  <div className="col-12">
-                    <label className="form-label" htmlFor="imagen">
-                      Seleccionar imagen
-                    </label>
-
                     <input
-                      id="imagen"
-                      name="imagen"
-                      type="file"
-                      accept="image/*"
+                      id="coordinadorId"
+                      name="coordinadorId"
+                      type="number"
+                      min="1"
+                      step="1"
                       className="form-control"
-                      onChange={cambiarImagen}
-                    />
-
-                    <small className="text-secondary">
-                      Selecciona una imagen desde tu computador.
-                    </small>
-                  </div>
-
-                  {formulario.imagen && (
-                    <div className="col-12">
-                      <p className="form-label mb-2">Vista previa</p>
-
-                      <img
-                        src={formulario.imagen}
-                        alt="Vista previa de la mascota"
-                        className="admin-mascota-editar-imagen"
-                      />
-
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline-danger d-block mt-2"
-                        onClick={() => {
-                          setFormulario((actual) => ({
-                            ...actual,
-                            imagen: "",
-                          }));
-                          setMensaje("");
-                        }}
-                      >
-                        <i className="bi bi-trash me-1"></i>
-                        Quitar imagen
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="col-12">
-                    <label className="form-label" htmlFor="descripcion">
-                      Descripción
-                    </label>
-                    <textarea
-                      id="descripcion"
-                      name="descripcion"
-                      className="form-control"
-                      rows="4"
-                      value={formulario.descripcion}
+                      value={formulario.coordinadorId}
                       onChange={cambiarCampo}
+                      required
                     />
-                  </div>
-
-                  <div className="col-12">
-                    <div className="form-check">
-                      <input
-                        id="disponible"
-                        name="disponible"
-                        type="checkbox"
-                        className="form-check-input"
-                        checked={formulario.disponible}
-                        onChange={cambiarCampo}
-                      />
-                      <label
-                        className="form-check-label"
-                        htmlFor="disponible"
-                      >
-                        Mascota disponible para adopción
-                      </label>
-                    </div>
                   </div>
 
                   <div className="col-12 d-flex flex-wrap gap-2 mt-4">
-                    <button type="submit" className="btn btn-success">
-                      <i className="bi bi-check-lg me-2"></i>
-                      {creandoMascota
-                        ? "Registrar mascota"
-                        : "Guardar cambios"}
+                    <button
+                      type="submit"
+                      className="btn btn-success"
+                      disabled={guardando}
+                    >
+                      {guardando ? (
+                        <>
+                          <span className="spinner-border spinner-border-sm me-2"></span>
+                          Guardando...
+                        </>
+                      ) : (
+                        <>
+                          <i className="bi bi-check-lg me-2"></i>
+                          {creandoMascota ? "Registrar mascota" : "Guardar cambios"}
+                        </>
+                      )}
                     </button>
 
                     <button
                       type="button"
                       className="btn btn-outline-secondary"
                       onClick={cancelarFormulario}
+                      disabled={guardando}
                     >
                       Cancelar
                     </button>
@@ -608,7 +597,7 @@ export default function AdminMascotas() {
       </div>
 
       {mensaje && (
-        <div className="alert alert-success" role="status">
+        <div className={`alert alert-${tipoMensaje}`} role="status">
           {mensaje}
         </div>
       )}
@@ -618,7 +607,7 @@ export default function AdminMascotas() {
           <div className="card border-0 shadow-sm h-100">
             <div className="card-body">
               <p className="text-secondary mb-1">Total de mascotas</p>
-              <h3 className="mb-0">{mascotas.length}</h3>
+              <h3 className="mb-0">{totalMascotas}</h3>
             </div>
           </div>
         </div>
@@ -626,8 +615,10 @@ export default function AdminMascotas() {
         <div className="col-12 col-md-4">
           <div className="card border-0 shadow-sm h-100">
             <div className="card-body">
-              <p className="text-secondary mb-1">Disponibles</p>
-              <h3 className="text-success mb-0">{totalDisponibles}</h3>
+              <p className="text-secondary mb-1">Perros</p>
+              <h3 className="mb-0">
+                {mascotas.filter((m) => m.especie?.toLowerCase() === "perro").length}
+              </h3>
             </div>
           </div>
         </div>
@@ -635,8 +626,10 @@ export default function AdminMascotas() {
         <div className="col-12 col-md-4">
           <div className="card border-0 shadow-sm h-100">
             <div className="card-body">
-              <p className="text-secondary mb-1">No disponibles</p>
-              <h3 className="text-secondary mb-0">{totalNoDisponibles}</h3>
+              <p className="text-secondary mb-1">Gatos</p>
+              <h3 className="mb-0">
+                {mascotas.filter((m) => m.especie?.toLowerCase() === "gato").length}
+              </h3>
             </div>
           </div>
         </div>
@@ -646,9 +639,7 @@ export default function AdminMascotas() {
         <button
           type="button"
           className={`btn rounded-0 ${
-            pestana === "listado"
-              ? "btn-primary"
-              : "btn-outline-secondary border-0"
+            pestana === "listado" ? "btn-primary" : "btn-outline-secondary border-0"
           }`}
           onClick={() => setPestana("listado")}
         >
@@ -658,33 +649,7 @@ export default function AdminMascotas() {
         <button
           type="button"
           className={`btn rounded-0 ${
-            pestana === "disponibles"
-              ? "btn-primary"
-              : "btn-outline-secondary border-0"
-          }`}
-          onClick={() => setPestana("disponibles")}
-        >
-          Disponibles
-        </button>
-
-        <button
-          type="button"
-          className={`btn rounded-0 ${
-            pestana === "no-disponibles"
-              ? "btn-primary"
-              : "btn-outline-secondary border-0"
-          }`}
-          onClick={() => setPestana("no-disponibles")}
-        >
-          No disponibles
-        </button>
-
-        <button
-          type="button"
-          className={`btn rounded-0 ${
-            pestana === "tarjetas"
-              ? "btn-primary"
-              : "btn-outline-secondary border-0"
+            pestana === "tarjetas" ? "btn-primary" : "btn-outline-secondary border-0"
           }`}
           onClick={() => setPestana("tarjetas")}
         >
@@ -694,9 +659,7 @@ export default function AdminMascotas() {
         <button
           type="button"
           className={`btn rounded-0 ${
-            pestana === "reportes"
-              ? "btn-primary"
-              : "btn-outline-secondary border-0"
+            pestana === "reportes" ? "btn-primary" : "btn-outline-secondary border-0"
           }`}
           onClick={() => setPestana("reportes")}
         >
@@ -708,9 +671,15 @@ export default function AdminMascotas() {
         <div className="card border-0 shadow-sm">
           <div className="card-body">
             <h4>Reporte de mascotas</h4>
-            <p>Total registradas: {mascotas.length}</p>
-            <p>Disponibles para adopción: {totalDisponibles}</p>
-            <p>No disponibles: {totalNoDisponibles}</p>
+            <p>Total registradas: {totalMascotas}</p>
+            <p>
+              Perros:{" "}
+              {mascotas.filter((m) => m.especie?.toLowerCase() === "perro").length}
+            </p>
+            <p>
+              Gatos:{" "}
+              {mascotas.filter((m) => m.especie?.toLowerCase() === "gato").length}
+            </p>
           </div>
         </div>
       ) : (
@@ -720,7 +689,7 @@ export default function AdminMascotas() {
               <input
                 type="search"
                 className="form-control"
-                placeholder="Buscar por nombre, especie o sexo..."
+                placeholder="Buscar por nombre, especie o raza..."
                 value={busqueda}
                 onChange={(e) => setBusqueda(e.target.value)}
               />
@@ -754,37 +723,21 @@ export default function AdminMascotas() {
                     className="admin-mascota-tarjeta"
                     onClick={() => abrirDetalle(mascota)}
                   >
-                    {mascota.imagen ? (
-                      <img
-                        src={mascota.imagen}
-                        alt={mascota.nombre}
-                        className="w-100"
-                        style={{ height: "200px", objectFit: "cover" }}
-                      />
-                    ) : (
-                      <div
-                        className="d-flex align-items-center justify-content-center bg-light"
-                        style={{ height: "200px" }}
-                      >
-                        <i className="bi bi-image fs-1 text-secondary"></i>
-                      </div>
-                    )}
+                    <div
+                      className="d-flex align-items-center justify-content-center bg-light"
+                      style={{ height: "160px" }}
+                    >
+                      <i className="bi bi-paw fs-1 text-secondary"></i>
+                    </div>
 
                     <div className="card-body">
                       <h5>{mascota.nombre}</h5>
                       <p className="text-secondary mb-2">
-                        {mascota.especie} ·{" "}
-                        {mascota.edad ?? "Edad desconocida"}
+                        {mascota.especie} · {mascota.raza || "Raza no especificada"}
                       </p>
-                      <span
-                        className={`badge ${
-                          mascota.disponible ? "bg-success" : "bg-secondary"
-                        }`}
-                      >
-                        {mascota.disponible
-                          ? "Disponible"
-                          : "No disponible"}
-                      </span>
+                      <p className="mb-0">
+                        {mascota.edad} años · {mascota.peso} kg
+                      </p>
                     </div>
                   </button>
                 </div>
@@ -796,11 +749,13 @@ export default function AdminMascotas() {
                 <table className="table table-hover align-middle mb-0">
                   <thead className="table-light">
                     <tr>
+                      <th>ID</th>
                       <th>Nombre</th>
                       <th>Especie</th>
+                      <th>Raza</th>
                       <th>Edad</th>
-                      <th>Sexo</th>
-                      <th>Disponibilidad</th>
+                      <th>Peso</th>
+                      <th>Coordinador</th>
                     </tr>
                   </thead>
 
@@ -818,25 +773,13 @@ export default function AdminMascotas() {
                           }
                         }}
                       >
-                        <td>
-                          <strong>{mascota.nombre}</strong>
-                        </td>
+                        <td>{mascota.id}</td>
+                        <td><strong>{mascota.nombre}</strong></td>
                         <td>{mascota.especie}</td>
-                        <td>{mascota.edad ?? "—"}</td>
-                        <td>{mascota.sexo || "—"}</td>
-                        <td>
-                          <span
-                            className={`badge ${
-                              mascota.disponible
-                                ? "bg-success"
-                                : "bg-secondary"
-                            }`}
-                          >
-                            {mascota.disponible
-                              ? "Disponible"
-                              : "No disponible"}
-                          </span>
-                        </td>
+                        <td>{mascota.raza || "—"}</td>
+                        <td>{mascota.edad}</td>
+                        <td>{mascota.peso} kg</td>
+                        <td>{mascota.coordinadorId}</td>
                       </tr>
                     ))}
                   </tbody>
