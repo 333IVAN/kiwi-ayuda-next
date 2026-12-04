@@ -1,16 +1,57 @@
 "use client";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { obtenerMascotas } from "../../data/mascotas.js";
+import { obtenerMascotasBackend } from "../../data/mascotas.js";
 import { obtenerSolicitudes } from "../../data/solicitudes.js";
 
 export default function Admin() {
   const [mascotas, setMascotas] = useState([]);
   const [solicitudes, setSolicitudes] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    setMascotas(obtenerMascotas());
-    setSolicitudes(obtenerSolicitudes());
+    let activo = true;
+
+    async function cargarDatos() {
+      try {
+        setCargando(true);
+        setError("");
+
+        const [datosMascotas, datosSolicitudes] = await Promise.all([
+          obtenerMascotasBackend(),
+          obtenerSolicitudes(),
+        ]);
+
+        if (!Array.isArray(datosMascotas)) {
+          throw new Error("La respuesta de mascotas no tiene el formato esperado.");
+        }
+
+        if (!Array.isArray(datosSolicitudes)) {
+          throw new Error("La respuesta de solicitudes no tiene el formato esperado.");
+        }
+
+        if (activo) {
+          setMascotas(datosMascotas);
+          setSolicitudes(datosSolicitudes);
+        }
+      } catch (error) {
+        if (activo) {
+          setError(error.message || "No se pudieron cargar los datos del panel.");
+        }
+      } finally {
+        if (activo) {
+          setCargando(false);
+        }
+      }
+    }
+
+    cargarDatos();
+
+    return () => {
+      activo = false;
+    };
   }, []);
 
   const disponibles = mascotas.filter(
@@ -91,6 +132,14 @@ export default function Admin() {
     },
   ];
 
+  if (cargando) {
+    return (
+      <div className="admin-dashboard">
+        <p className="text-muted">Cargando información del panel...</p>
+      </div>
+    );
+  }
+
   return (
     <div className="admin-dashboard">
       <div className="mb-4">
@@ -99,6 +148,12 @@ export default function Admin() {
           Resumen de las actividades de Kiwi Ayuda.
         </p>
       </div>
+
+      {error && (
+        <div className="alert alert-danger" role="alert">
+          {error}
+        </div>
+      )}
 
       <div className="row g-4 mb-4">
         {resumen.map((item) => (

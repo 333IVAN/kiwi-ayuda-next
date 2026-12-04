@@ -1,20 +1,51 @@
 const API_URL = "http://localhost:9090";
 
+function obtenerHeaders(token, incluirJson = false) {
+  const headers = {};
+
+  if (incluirJson) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  return headers;
+}
+
+async function procesarRespuesta(respuesta, mensajeError) {
+  if (!respuesta.ok) {
+    const detalle = await respuesta.text();
+    throw new Error(detalle || mensajeError);
+  }
+
+  if (respuesta.status === 204) {
+    return true;
+  }
+
+  return await respuesta.json();
+}
+
 export async function obtenerSolicitudes(token) {
   const respuesta = await fetch(
     `${API_URL}/mascotas/solicitudes-adopcion`,
     {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      method: "GET",
+      headers: obtenerHeaders(token),
     }
   );
 
-  if (!respuesta.ok) {
-    throw new Error("No se pudieron obtener las solicitudes.");
+  const datos = await procesarRespuesta(
+    respuesta,
+    "No se pudieron obtener las solicitudes."
+  );
+
+  if (!Array.isArray(datos)) {
+    throw new Error("El servidor no devolvió una lista de solicitudes.");
   }
 
-  return await respuesta.json();
+  return datos;
 }
 
 export async function agregarSolicitud(solicitud, token) {
@@ -22,20 +53,31 @@ export async function agregarSolicitud(solicitud, token) {
     `${API_URL}/mascotas/solicitudes-adopcion`,
     {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
+      headers: obtenerHeaders(token, true),
       body: JSON.stringify(solicitud),
     }
   );
 
-  if (!respuesta.ok) {
-    const mensaje = await respuesta.text();
-    throw new Error(mensaje || "No se pudo registrar la solicitud.");
-  }
+  return await procesarRespuesta(
+    respuesta,
+    "No se pudo registrar la solicitud."
+  );
+}
 
-  return await respuesta.json();
+export async function actualizarSolicitud(id, solicitud, token) {
+  const respuesta = await fetch(
+    `${API_URL}/mascotas/solicitudes-adopcion/${id}`,
+    {
+      method: "PUT",
+      headers: obtenerHeaders(token, true),
+      body: JSON.stringify(solicitud),
+    }
+  );
+
+  return await procesarRespuesta(
+    respuesta,
+    "No se pudo actualizar la solicitud."
+  );
 }
 
 export async function actualizarEstadoSolicitud(id, nuevoEstado, token) {
@@ -43,17 +85,14 @@ export async function actualizarEstadoSolicitud(id, nuevoEstado, token) {
     `${API_URL}/mascotas/solicitudes-adopcion/${id}/estado?estado=${encodeURIComponent(nuevoEstado)}`,
     {
       method: "PATCH",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers: obtenerHeaders(token),
     }
   );
 
-  if (!respuesta.ok) {
-    throw new Error("No se pudo actualizar el estado de la solicitud.");
-  }
-
-  return await respuesta.json();
+  return await procesarRespuesta(
+    respuesta,
+    "No se pudo actualizar el estado de la solicitud."
+  );
 }
 
 export async function eliminarSolicitud(id, token) {
@@ -61,15 +100,12 @@ export async function eliminarSolicitud(id, token) {
     `${API_URL}/mascotas/solicitudes-adopcion/${id}`,
     {
       method: "DELETE",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers: obtenerHeaders(token),
     }
   );
 
-  if (!respuesta.ok) {
-    throw new Error("No se pudo eliminar la solicitud.");
-  }
-
-  return true;
+  return await procesarRespuesta(
+    respuesta,
+    "No se pudo eliminar la solicitud."
+  );
 }

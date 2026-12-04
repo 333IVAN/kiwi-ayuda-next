@@ -1,65 +1,197 @@
 "use client";
+
 import { useEffect, useState } from "react";
 import {
   obtenerSolicitudes,
+  agregarSolicitud,
+  actualizarSolicitud,
   actualizarEstadoSolicitud,
   eliminarSolicitud,
 } from "../../../data/solicitudes.js";
 
-const ESTADOS = [
-  "Pendiente",
-  "Contactado/a",
-  "Aprobada",
-  "Rechazada",
-  "Cancelada",
-  "Terminada",
-];
+const ESTADOS = ["Pendiente", "Aprobada", "Rechazada"];
+
+const FORMULARIO_INICIAL = {
+  mascotaId: "",
+  solicitanteId: "",
+  motivo: "",
+  fechaNacimiento: "",
+};
+
+function obtenerSesion() {
+  try {
+    const sesion = localStorage.getItem("kiwi_sesion");
+    return sesion ? JSON.parse(sesion) : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function AdminSolicitudes() {
   const [solicitudes, setSolicitudes] = useState([]);
+  const [token, setToken] = useState("");
+  const [cargando, setCargando] = useState(true);
+  const [guardando, setGuardando] = useState(false);
   const [busqueda, setBusqueda] = useState("");
   const [filtroEstado, setFiltroEstado] = useState("Todos");
-  const [solicitudSeleccionada, setSolicitudSeleccionada] = useState(null);
   const [mensaje, setMensaje] = useState("");
+  const [tipoMensaje, setTipoMensaje] = useState("info");
+  const [modalAbierto, setModalAbierto] = useState(false);
+  const [modoEdicion, setModoEdicion] = useState(false);
+  const [solicitudId, setSolicitudId] = useState(null);
+  const [formulario, setFormulario] = useState(FORMULARIO_INICIAL);
 
   useEffect(() => {
-    setSolicitudes(obtenerSolicitudes());
+    const sesion = obtenerSesion();
+
+    if (!sesion?.token) {
+      setMensaje("No se encontró una sesión válida. Inicia sesión nuevamente.");
+      setTipoMensaje("danger");
+      setCargando(false);
+      return;
+    }
+
+    setToken(sesion.token);
   }, []);
 
-  const actualizarListado = (idSeleccionado = null) => {
-    const actualizadas = obtenerSolicitudes();
-    setSolicitudes(actualizadas);
+  useEffect(() => {
+    if (!token) return;
 
-    if (idSeleccionado !== null) {
-      const actual = actualizadas.find(
-        (solicitud) => solicitud.id === idSeleccionado
-      );
+    cargarSolicitudes();
+  }, [token]);
 
-      setSolicitudSeleccionada(actual || null);
+  const cargarSolicitudes = async () => {
+    try {
+      setCargando(true);
+
+      const datos = await obtenerSolicitudes(token);
+
+      setSolicitudes(datos);
+    } catch (error) {
+      setMensaje(error.message || "No se pudieron cargar las solicitudes.");
+      setTipoMensaje("danger");
+    } finally {
+      setCargando(false);
     }
   };
 
-  const cambiarEstado = (id, nuevoEstado) => {
-    try {
-      const actualizada = actualizarEstadoSolicitud(id, nuevoEstado);
+  const mostrarMensaje = (texto, tipo = "info") => {
+    setMensaje(texto);
+    setTipoMensaje(tipo);
+  };
 
-      if (actualizada === false) {
-        setMensaje("No se pudo actualizar el estado de la solicitud.");
-        return;
+  const abrirCrear = () => {
+    setModoEdicion(false);
+    setSolicitudId(null);
+    setFormulario(FORMULARIO_INICIAL);
+    setModalAbierto(true);
+  };
+
+  const abrirEditar = (solicitud) => {
+    setModoEdicion(true);
+    setSolicitudId(solicitud.id);
+
+    setFormulario({
+      mascotaId: String(solicitud.mascotaId ?? ""),
+      solicitanteId: String(solicitud.solicitanteId ?? ""),
+      motivo: solicitud.motivo ?? "",
+      fechaNacimiento: solicitud.fechaNacimiento ?? "",
+    });
+
+    setModalAbierto(true);
+  };
+
+  const cerrarModal = () => {
+    if (guardando) return;
+
+    setModalAbierto(false);
+    setModoEdicion(false);
+    setSolicitudId(null);
+    setFormulario(FORMULARIO_INICIAL);
+  };
+
+  const manejarCambio = (e) => {
+    const { name, value } = e.target;
+
+    setFormulario((actual) => ({
+      ...actual,
+      [name]: value,
+    }));
+  };
+
+  const guardarSolicitud = async (e) => {
+    e.preventDefault();
+
+    const mascotaId = Number(formulario.mascotaId);
+    const solicitanteId = Number(formulario.solicitanteId);
+
+    if (
+      !Number.isInteger(mascotaId) ||
+      mascotaId <= 0 ||
+      !Number.isInteger(solicitanteId) ||
+      solicitanteId <= 0
+    ) {
+      mostrarMensaje("Ingresa identificadores válidos para la mascota y el solicitante.", "danger");
+      return;
+    }
+
+    if (!formulario.motivo.trim()) {
+      mostrarMensaje("El motivo de la solicitud es obligatorio.", "danger");
+      return;
+    }
+
+    if (!modoEdicion && !formulario.fechaNacimiento) {
+      mostrarMensaje("La fecha de nacimiento es obligatoria.", "danger");
+      return;
+    }
+
+    const datosSolicitud = {
+      mascotaId,
+      solicitanteId,
+      motivo: formulario.motivo.trim(),
+    };
+
+    if (!modoEdicion) {
+      datosSolicitud.fechaNacimiento = formulario.fechaNacimiento;
+    }
+
+    try {
+      setGuardando(true);
+
+      if (modoEdicion) {
+        await actualizarSolicitud(solicitudId, datosSolicitud, token);
+        mostrarMensaje("Solicitud actualizada correctamente.", "success");
+      } else {
+        await agregarSolicitud(datosSolicitud, token);
+        mostrarMensaje("Solicitud creada correctamente.", "success");
       }
 
-      actualizarListado(
-        solicitudSeleccionada?.id === id ? id : null
-      );
-      setMensaje("Estado de la solicitud actualizado correctamente.");
+      cerrarModal();
+      await cargarSolicitudes();
     } catch (error) {
-      setMensaje(
-        error.message || "No se pudo actualizar el estado de la solicitud."
+      mostrarMensaje(
+        error.message || "No se pudo guardar la solicitud.",
+        "danger"
+      );
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const cambiarEstado = async (id, nuevoEstado) => {
+    try {
+      await actualizarEstadoSolicitud(id, nuevoEstado, token);
+      mostrarMensaje("Estado actualizado correctamente.", "success");
+      await cargarSolicitudes();
+    } catch (error) {
+      mostrarMensaje(
+        error.message || "No se pudo actualizar el estado.",
+        "danger"
       );
     }
   };
 
-  const handleEliminar = (id) => {
+  const handleEliminar = async (id) => {
     const confirmar = window.confirm(
       "¿Estás seguro de que quieres eliminar esta solicitud?"
     );
@@ -67,51 +199,24 @@ export default function AdminSolicitudes() {
     if (!confirmar) return;
 
     try {
-      eliminarSolicitud(id);
-      setSolicitudSeleccionada(null);
-      setSolicitudes(obtenerSolicitudes());
-      setMensaje("Solicitud eliminada correctamente.");
+      await eliminarSolicitud(id, token);
+      mostrarMensaje("Solicitud eliminada correctamente.", "success");
+      await cargarSolicitudes();
     } catch (error) {
-      setMensaje(error.message || "No se pudo eliminar la solicitud.");
+      mostrarMensaje(
+        error.message || "No se pudo eliminar la solicitud.",
+        "danger"
+      );
     }
-  };
-
-  const contactarSolicitante = (solicitud) => {
-    const correo = solicitud.correoSolicitante?.trim();
-
-    if (!correo) {
-      setMensaje("Esta solicitud no tiene un correo registrado.");
-      return;
-    }
-
-    const asunto = `Solicitud de adopción: ${
-      solicitud.nombreMascota || "Mascota"
-    }`;
-
-    const cuerpo = `Hola ${solicitud.nombreSolicitante || ""}:
-
-Te contactamos desde Kiwi Ayuda en relación con tu solicitud de adopción de ${
-      solicitud.nombreMascota || "una mascota"
-    }.
-
-Estado actual de la solicitud: ${solicitud.estado || "Pendiente"}.
-
-Saludos,
-Equipo Kiwi Ayuda`;
-
-    const url = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
-      correo
-    )}&su=${encodeURIComponent(asunto)}&body=${encodeURIComponent(cuerpo)}`;
-
-    window.open(url, "_blank", "noopener,noreferrer");
   };
 
   const solicitudesFiltradas = solicitudes.filter((solicitud) => {
     const texto = [
-      solicitud.nombreMascota,
-      solicitud.nombreSolicitante,
-      solicitud.correoSolicitante,
+      solicitud.id,
+      solicitud.mascotaId,
+      solicitud.solicitanteId,
       solicitud.motivo,
+      solicitud.estado,
     ]
       .join(" ")
       .toLowerCase();
@@ -119,22 +224,21 @@ Equipo Kiwi Ayuda`;
     const coincideBusqueda = texto.includes(busqueda.toLowerCase());
 
     const coincideEstado =
-      filtroEstado === "Todos" ||
-      (solicitud.estado || "Pendiente") === filtroEstado;
+      filtroEstado === "Todos" || solicitud.estado === filtroEstado;
 
     return coincideBusqueda && coincideEstado;
   });
 
   const totalPendientes = solicitudes.filter(
-    (solicitud) => (solicitud.estado || "Pendiente") === "Pendiente"
-  ).length;
-
-  const totalContactados = solicitudes.filter(
-    (solicitud) => solicitud.estado === "Contactado/a"
+    (solicitud) => solicitud.estado === "Pendiente"
   ).length;
 
   const totalAprobadas = solicitudes.filter(
     (solicitud) => solicitud.estado === "Aprobada"
+  ).length;
+
+  const totalRechazadas = solicitudes.filter(
+    (solicitud) => solicitud.estado === "Rechazada"
   ).length;
 
   const obtenerClaseEstado = (estado) => {
@@ -142,12 +246,7 @@ Equipo Kiwi Ayuda`;
       case "Aprobada":
         return "bg-success";
       case "Rechazada":
-      case "Cancelada":
         return "bg-danger";
-      case "Contactado/a":
-        return "bg-info text-dark";
-      case "Terminada":
-        return "bg-secondary";
       default:
         return "bg-warning text-dark";
     }
@@ -155,17 +254,28 @@ Equipo Kiwi Ayuda`;
 
   return (
     <div className="container-fluid py-4">
-      <div className="mb-4">
-        <h2 className="mb-1">Solicitudes de adopción</h2>
-        <p className="text-secondary mb-0">
-          Revisa las solicitudes, contacta a los solicitantes y administra sus
-          estados.
-        </p>
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+          <h2 className="mb-1">Solicitudes de adopción</h2>
+          <p className="text-secondary mb-0">
+            Administra las solicitudes registradas en Kiwi Ayuda.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={abrirCrear}
+          disabled={!token}
+        >
+          <i className="bi bi-plus-lg me-2"></i>
+          Nueva solicitud
+        </button>
       </div>
 
       {mensaje && (
         <div
-          className="alert alert-info alert-dismissible fade show"
+          className={`alert alert-${tipoMensaje} alert-dismissible fade show`}
           role="status"
         >
           {mensaje}
@@ -200,8 +310,8 @@ Equipo Kiwi Ayuda`;
         <div className="col-12 col-sm-6 col-xl-3">
           <div className="card border-0 shadow-sm h-100">
             <div className="card-body">
-              <p className="text-secondary mb-1">Contactados</p>
-              <h3 className="text-info mb-0">{totalContactados}</h3>
+              <p className="text-secondary mb-1">Aprobadas</p>
+              <h3 className="text-success mb-0">{totalAprobadas}</h3>
             </div>
           </div>
         </div>
@@ -209,8 +319,8 @@ Equipo Kiwi Ayuda`;
         <div className="col-12 col-sm-6 col-xl-3">
           <div className="card border-0 shadow-sm h-100">
             <div className="card-body">
-              <p className="text-secondary mb-1">Aprobadas</p>
-              <h3 className="text-success mb-0">{totalAprobadas}</h3>
+              <p className="text-secondary mb-1">Rechazadas</p>
+              <h3 className="text-danger mb-0">{totalRechazadas}</h3>
             </div>
           </div>
         </div>
@@ -221,7 +331,7 @@ Equipo Kiwi Ayuda`;
           <input
             type="search"
             className="form-control"
-            placeholder="Buscar por mascota, solicitante, correo o motivo..."
+            placeholder="Buscar por ID, mascota, solicitante o motivo..."
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
           />
@@ -244,10 +354,17 @@ Equipo Kiwi Ayuda`;
         </div>
       </div>
 
-      {solicitudesFiltradas.length === 0 ? (
+      {cargando ? (
+        <div className="text-center py-5">
+          <div className="spinner-border text-primary" role="status">
+            <span className="visually-hidden">Cargando...</span>
+          </div>
+          <p className="text-secondary mt-2">Cargando solicitudes...</p>
+        </div>
+      ) : solicitudesFiltradas.length === 0 ? (
         <div className="alert alert-light border">
           {solicitudes.length === 0
-            ? "Todavía no hay solicitudes de adopción registradas."
+            ? "Todavía no hay solicitudes registradas."
             : "No se encontraron solicitudes con esos filtros."}
         </div>
       ) : (
@@ -256,9 +373,10 @@ Equipo Kiwi Ayuda`;
             <table className="table table-hover align-middle mb-0">
               <thead className="table-light">
                 <tr>
-                  <th>Mascota</th>
-                  <th>Solicitante</th>
-                  <th>Correo</th>
+                  <th>ID</th>
+                  <th>ID Mascota</th>
+                  <th>ID Solicitante</th>
+                  <th>Fecha solicitud</th>
                   <th>Motivo</th>
                   <th>Estado</th>
                   <th>Acciones</th>
@@ -268,63 +386,41 @@ Equipo Kiwi Ayuda`;
               <tbody>
                 {solicitudesFiltradas.map((solicitud) => (
                   <tr key={solicitud.id}>
+                    <td>{solicitud.id}</td>
+                    <td>{solicitud.mascotaId}</td>
+                    <td>{solicitud.solicitanteId}</td>
                     <td>
-                      <strong>
-                        {solicitud.nombreMascota || "Sin nombre"}
-                      </strong>
+                      {solicitud.fechaSolicitud
+                        ? new Date(solicitud.fechaSolicitud).toLocaleString("es-CL")
+                        : "Sin fecha"}
                     </td>
-
                     <td>
-                      {solicitud.nombreSolicitante || "No especificado"}
-                    </td>
-
-                    <td>
-                      {solicitud.correoSolicitante ? (
-                        <a href={`mailto:${solicitud.correoSolicitante}`}>
-                          {solicitud.correoSolicitante}
-                        </a>
-                      ) : (
-                        <span className="text-secondary">Sin correo</span>
-                      )}
-                    </td>
-
-                    <td>
-                      <button
-                        type="button"
-                        className="btn btn-link p-0 text-start text-decoration-none"
-                        onClick={() => setSolicitudSeleccionada(solicitud)}
+                      <span
+                        className="d-inline-block text-truncate"
+                        style={{ maxWidth: "220px" }}
+                        title={solicitud.motivo}
                       >
-                        Ver motivo
-                      </button>
+                        {solicitud.motivo}
+                      </span>
                     </td>
-
                     <td>
                       <div className="d-flex flex-column align-items-start gap-2">
                         <span
                           className={`badge ${obtenerClaseEstado(
-                            solicitud.estado || "Pendiente"
+                            solicitud.estado
                           )}`}
                         >
-                          {solicitud.estado || "Pendiente"}
+                          {solicitud.estado}
                         </span>
 
                         <select
                           className="form-select form-select-sm"
-                          value={solicitud.estado || "Pendiente"}
+                          value={solicitud.estado}
                           onChange={(e) =>
                             cambiarEstado(solicitud.id, e.target.value)
                           }
-                          aria-label={`Cambiar estado de la solicitud de ${
-                            solicitud.nombreSolicitante || "solicitante"
-                          }`}
+                          aria-label={`Cambiar estado de solicitud ${solicitud.id}`}
                         >
-                          {!ESTADOS.includes(solicitud.estado) &&
-                            solicitud.estado && (
-                              <option value={solicitud.estado}>
-                                {solicitud.estado}
-                              </option>
-                            )}
-
                           {ESTADOS.map((estado) => (
                             <option key={estado} value={estado}>
                               {estado}
@@ -333,27 +429,24 @@ Equipo Kiwi Ayuda`;
                         </select>
                       </div>
                     </td>
-
                     <td>
                       <div className="d-flex flex-wrap gap-2">
                         <button
                           type="button"
                           className="btn btn-outline-primary btn-sm"
-                          onClick={() => contactarSolicitante(solicitud)}
-                          disabled={!solicitud.correoSolicitante}
-                          title="Contactar por correo"
+                          onClick={() => abrirEditar(solicitud)}
+                          title="Editar solicitud"
                         >
-                          <i className="bi bi-envelope me-1"></i>
-                          Contactar
+                          <i className="bi bi-pencil"></i>
                         </button>
 
                         <button
                           type="button"
                           className="btn btn-outline-danger btn-sm"
                           onClick={() => handleEliminar(solicitud.id)}
+                          title="Eliminar solicitud"
                         >
-                          <i className="bi bi-trash me-1"></i>
-                          Eliminar
+                          <i className="bi bi-trash"></i>
                         </button>
                       </div>
                     </td>
@@ -365,74 +458,129 @@ Equipo Kiwi Ayuda`;
         </div>
       )}
 
-      {solicitudSeleccionada && (
+      {modalAbierto && (
         <div
           className="modal d-block"
           tabIndex={-1}
           role="dialog"
           aria-modal="true"
-          aria-labelledby="motivoSolicitudTitulo"
           style={{ backgroundColor: "rgba(0, 0, 0, 0.5)" }}
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget) {
-              setSolicitudSeleccionada(null);
-            }
+            if (e.target === e.currentTarget) cerrarModal();
           }}
         >
           <div className="modal-dialog modal-dialog-centered">
             <div className="modal-content">
-              <div className="modal-header">
-                <h5 className="modal-title" id="motivoSolicitudTitulo">
-                  Motivo de la solicitud
-                </h5>
+              <form onSubmit={guardarSolicitud}>
+                <div className="modal-header">
+                  <h5 className="modal-title">
+                    {modoEdicion ? "Editar solicitud" : "Nueva solicitud"}
+                  </h5>
 
-                <button
-                  type="button"
-                  className="btn-close"
-                  aria-label="Cerrar"
-                  onClick={() => setSolicitudSeleccionada(null)}
-                />
-              </div>
+                  <button
+                    type="button"
+                    className="btn-close"
+                    aria-label="Cerrar"
+                    onClick={cerrarModal}
+                    disabled={guardando}
+                  />
+                </div>
 
-              <div className="modal-body">
-                <p>
-                  <strong>Mascota:</strong>{" "}
-                  {solicitudSeleccionada.nombreMascota || "No especificada"}
-                </p>
+                <div className="modal-body">
+                  <div className="mb-3">
+                    <label className="form-label" htmlFor="mascotaId">
+                      ID de mascota
+                    </label>
+                    <input
+                      id="mascotaId"
+                      name="mascotaId"
+                      type="number"
+                      min="1"
+                      className="form-control"
+                      value={formulario.mascotaId}
+                      onChange={manejarCambio}
+                      required
+                    />
+                  </div>
 
-                <p>
-                  <strong>Solicitante:</strong>{" "}
-                  {solicitudSeleccionada.nombreSolicitante || "No especificado"}
-                </p>
+                  <div className="mb-3">
+                    <label className="form-label" htmlFor="solicitanteId">
+                      ID de solicitante
+                    </label>
+                    <input
+                      id="solicitanteId"
+                      name="solicitanteId"
+                      type="number"
+                      min="1"
+                      className="form-control"
+                      value={formulario.solicitanteId}
+                      onChange={manejarCambio}
+                      required
+                    />
+                  </div>
 
-                <p className="mb-0">
-                  <strong>Motivo:</strong>
-                </p>
+                  {!modoEdicion && (
+                    <div className="mb-3">
+                      <label className="form-label" htmlFor="fechaNacimiento">
+                        Fecha de nacimiento del solicitante
+                      </label>
+                      <input
+                        id="fechaNacimiento"
+                        name="fechaNacimiento"
+                        type="date"
+                        className="form-control"
+                        value={formulario.fechaNacimiento}
+                        onChange={manejarCambio}
+                        required
+                      />
+                    </div>
+                  )}
 
-                <p className="mt-2" style={{ whiteSpace: "pre-wrap" }}>
-                  {solicitudSeleccionada.motivo || "No se registró un motivo."}
-                </p>
-              </div>
+                  <div className="mb-3">
+                    <label className="form-label" htmlFor="motivo">
+                      Motivo de la solicitud
+                    </label>
+                    <textarea
+                      id="motivo"
+                      name="motivo"
+                      className="form-control"
+                      rows="4"
+                      maxLength="1000"
+                      value={formulario.motivo}
+                      onChange={manejarCambio}
+                      required
+                    />
+                  </div>
+                </div>
 
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-outline-secondary"
-                  onClick={() => setSolicitudSeleccionada(null)}
-                >
-                  Cerrar
-                </button>
+                <div className="modal-footer">
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    onClick={cerrarModal}
+                    disabled={guardando}
+                  >
+                    Cancelar
+                  </button>
 
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={!solicitudSeleccionada.correoSolicitante}
-                  onClick={() => contactarSolicitante(solicitudSeleccionada)}
-                >
-                  <i className="bi bi-envelope me-2"></i>
-                  Contactar solicitante
-                </button>
-              </div>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={guardando}
+                  >
+                    {guardando ? (
+                      <>
+                        <span className="spinner-border spinner-border-sm me-2"></span>
+                        Guardando...
+                      </>
+                    ) : modoEdicion ? (
+                      "Guardar cambios"
+                    ) : (
+                      "Crear solicitud"
+                    )}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         </div>
